@@ -1,0 +1,28 @@
+{
+  "name": "es2-transit",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.0.0 <23.0.0",
+    "pnpm": ">=9.0.0 <10.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:concurrency": "echo \"No concurrency tests exist yet (scaffold only).\" && exit 0",
+    "e2e": "echo \"No E2E tests exist yet (scaffold only).\" && exit 0",
+    "db:migrate": "pnpm --filter @es2/db db:migrate",
+    "db:migrate:dev": "pnpm --filter @es2/db db:migrate:dev",
+    "db:seed": "pnpm --filter @es2/db db:seed",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\""
+  },
+  "devDependencies": {
+    "@es2/config": "workspace:*",
+    "prettier": "^3.4.2",
+    "turbo": "^2.4.4",
+    "typescript": "^5.7.3"
+  }
+}

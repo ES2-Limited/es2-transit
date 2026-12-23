@@ -1,0 +1,11 @@
+@theme {
+  --color-brand-600: #0f5fa6;
+  --color-brand-700: #0b4a82;
+  --color-brand-50: #e8f1fa;
+  --color-accent-500: #f2a51a;
+  --color-success-600: #15803d;
+  --color-warning-600: #b45309;
+  --color-danger-600: #b91c1c;
+  --color-info-600: #0369a1;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+}

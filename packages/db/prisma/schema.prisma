@@ -1,0 +1,731 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DATABASE_MIGRATION_URL")
+  extensions = [citext]
+}
+
+// ───────────── Enums ─────────────
+enum TripStatus {
+  SCHEDULED
+  BOARDING
+  DEPARTED
+  ARRIVED
+  CLOSED
+  CANCELLED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  RESCHEDULED
+  CANCELLED
+  EXPIRED
+  PAID_UNFULFILLED
+  REFUNDED
+}
+
+enum TicketStatus {
+  ACTIVE
+  CHECKED_IN
+  BOARDED
+  NO_SHOW
+  CANCELLED
+  MOVED
+}
+
+enum Channel {
+  WEB
+  COUNTER
+}
+
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+  USSD
+  CASH
+  CARD_POS
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REVERSED
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  FLUTTERWAVE
+  MONNIFY
+  MANUAL
+}
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  COMPLETED
+  FAILED
+  REJECTED
+}
+
+enum FareTier {
+  STANDARD
+  PEAK
+  OFF_PEAK
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+  APPROVED
+  FLAGGED
+}
+
+enum GateAction {
+  CHECK_IN
+  BOARD
+  UNDO
+  NO_SHOW
+}
+
+enum VehicleStatus {
+  ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+enum DriverStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum LedgerAccount {
+  CASH_ON_HAND
+  POS_CLEARING
+  BANK_TRANSFER_CLEARING
+  GATEWAY_CLEARING
+  TICKET_REVENUE
+  BAGGAGE_REVENUE
+  RESCHEDULE_FEE_REVENUE
+  REFUNDS_PAYABLE
+  GATEWAY_FEES
+  TRIP_EXPENSES
+  SHIFT_VARIANCE
+}
+
+enum EntrySide {
+  DEBIT
+  CREDIT
+}
+
+// ───────────── IAM ─────────────
+model StaffUser {
+  id           String      @id @db.Uuid
+  email        String      @unique @db.Citext
+  fullName     String      @map("full_name")
+  phone        String?
+  passwordHash String      @map("password_hash")
+  terminalId   String?     @map("terminal_id") @db.Uuid
+  isActive     Boolean     @default(true) @map("is_active")
+  failedLogins Int         @default(0) @map("failed_logins")
+  lockedUntil  DateTime?   @map("locked_until") @db.Timestamptz
+  lastLoginAt  DateTime?   @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  terminal     Terminal?   @relation(fields: [terminalId], references: [id])
+  roles        StaffRole[]
+  shifts       Shift[]
+
+  @@map("staff_user")
+}
+
+model Role {
+  id          String           @id @db.Uuid
+  key         String           @unique
+  name        String
+  isSystem    Boolean          @default(false) @map("is_system")
+  permissions RolePermission[]
+  staff       StaffRole[]
+
+  @@map("role")
+}
+
+model RolePermission {
+  roleId     String @map("role_id") @db.Uuid
+  permission String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permission])
+  @@map("role_permission")
+}
+
+model StaffRole {
+  staffId String    @map("staff_id") @db.Uuid
+  roleId  String    @map("role_id") @db.Uuid
+  staff   StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  role    Role      @relation(fields: [roleId], references: [id])
+
+  @@id([staffId, roleId])
+  @@map("staff_role")
+}
+
+model Device {
+  id           String    @id @db.Uuid
+  terminalId   String    @map("terminal_id") @db.Uuid
+  label        String
+  registeredBy String    @map("registered_by") @db.Uuid
+  registeredAt DateTime  @default(now()) @map("registered_at") @db.Timestamptz
+  lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
+  terminal     Terminal  @relation(fields: [terminalId], references: [id])
+
+  @@map("device")
+}
+
+model RefreshToken {
+  id        String    @id @db.Uuid
+  staffId   String    @map("staff_id") @db.Uuid
+  deviceId  String?   @map("device_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([staffId])
+  @@map("refresh_token")
+}
+
+// ───────────── Network ─────────────
+model State {
+  id        String     @id @db.Uuid
+  name      String     @unique
+  code      String     @unique
+  terminals Terminal[]
+
+  @@map("state")
+}
+
+model Terminal {
+  id                String      @id @db.Uuid
+  stateId           String      @map("state_id") @db.Uuid
+  code              String      @unique
+  name              String
+  address           String
+  phone             String?
+  isActive          Boolean     @default(true) @map("is_active")
+  deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz
+  state             State       @relation(fields: [stateId], references: [id])
+  devices           Device[]
+  staff             StaffUser[]
+  originRoutes      Route[]     @relation("RouteOrigin")
+  destinationRoutes Route[]     @relation("RouteDestination")
+
+  @@map("terminal")
+}
+
+// ───────────── Fleet ─────────────
+model VehicleClass {
+  id       String    @id @db.Uuid
+  key      String    @unique
+  name     String
+  vehicles Vehicle[]
+  fares    Fare[]
+
+  @@map("vehicle_class")
+}
+
+/// grid JSON: { rows, cols, cells: [{r,c,type:"SEAT"|"AISLE"|"DRIVER"|"DOOR"|"EMPTY", seatNo?}] }
+model SeatLayout {
+  id             String    @id @db.Uuid
+  name           String
+  vehicleClassId String    @map("vehicle_class_id") @db.Uuid
+  capacity       Int
+  grid           Json
+  version        Int       @default(1)
+  isActive       Boolean   @default(true) @map("is_active")
+  vehicles       Vehicle[]
+
+  @@map("seat_layout")
+}
+
+model Vehicle {
+  id             String        @id @db.Uuid
+  plateNumber    String        @unique @map("plate_number")
+  fleetNumber    String?       @unique @map("fleet_number")
+  vehicleClassId String        @map("vehicle_class_id") @db.Uuid
+  seatLayoutId   String        @map("seat_layout_id") @db.Uuid
+  status         VehicleStatus @default(ACTIVE)
+  maintenanceDue DateTime?     @map("maintenance_due") @db.Date
+  homeTerminalId String?       @map("home_terminal_id") @db.Uuid
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz
+  vehicleClass   VehicleClass  @relation(fields: [vehicleClassId], references: [id])
+  seatLayout     SeatLayout    @relation(fields: [seatLayoutId], references: [id])
+  trips          Trip[]
+
+  @@map("vehicle")
+}
+
+model Driver {
+  id             String       @id @db.Uuid
+  fullName       String       @map("full_name")
+  phone          String
+  licenceNumber  String       @unique @map("licence_number")
+  licenceExpiry  DateTime     @map("licence_expiry") @db.Date
+  status         DriverStatus @default(ACTIVE)
+  homeTerminalId String?      @map("home_terminal_id") @db.Uuid
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz
+  trips          Trip[]
+
+  @@map("driver")
+}
+
+// ───────────── Routing ─────────────
+model Route {
+  id                    String      @id @db.Uuid
+  code                  String      @unique
+  originTerminalId      String      @map("origin_terminal_id") @db.Uuid
+  destinationTerminalId String      @map("destination_terminal_id") @db.Uuid
+  durationMinutes       Int         @map("duration_minutes")
+  isActive              Boolean     @default(true) @map("is_active")
+  origin                Terminal    @relation("RouteOrigin", fields: [originTerminalId], references: [id])
+  destination           Terminal    @relation("RouteDestination", fields: [destinationTerminalId], references: [id])
+  stops                 RouteStop[]
+  schedules             Schedule[]
+  fares                 Fare[]
+  trips                 Trip[]
+
+  @@map("route")
+}
+
+model RouteStop {
+  id            String @id @db.Uuid
+  routeId       String @map("route_id") @db.Uuid
+  terminalId    String @map("terminal_id") @db.Uuid
+  sequence      Int
+  offsetMinutes Int    @map("offset_minutes")
+  route         Route  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@unique([routeId, sequence])
+  @@map("route_stop")
+}
+
+model Schedule {
+  id             String    @id @db.Uuid
+  routeId        String    @map("route_id") @db.Uuid
+  vehicleClassId String    @map("vehicle_class_id") @db.Uuid
+  departureTime  String    @map("departure_time")
+  daysOfWeek     Int[]     @map("days_of_week")
+  validFrom      DateTime  @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  isActive       Boolean   @default(true) @map("is_active")
+  route          Route     @relation(fields: [routeId], references: [id])
+  trips          Trip[]
+
+  @@map("schedule")
+}
+
+model Trip {
+  id               String        @id @db.Uuid
+  reference        String        @unique
+  routeId          String        @map("route_id") @db.Uuid
+  scheduleId       String?       @map("schedule_id") @db.Uuid
+  vehicleClassId   String        @map("vehicle_class_id") @db.Uuid
+  seatLayoutId     String        @map("seat_layout_id") @db.Uuid
+  serviceDate      DateTime      @map("service_date") @db.Date
+  departureAt      DateTime      @map("departure_at") @db.Timestamptz
+  arrivalEta       DateTime      @map("arrival_eta") @db.Timestamptz
+  vehicleId        String?       @map("vehicle_id") @db.Uuid
+  driverId         String?       @map("driver_id") @db.Uuid
+  status           TripStatus    @default(SCHEDULED)
+  capacity         Int
+  boardingOpenedAt DateTime?     @map("boarding_opened_at") @db.Timestamptz
+  departedAt       DateTime?     @map("departed_at") @db.Timestamptz
+  arrivedAt        DateTime?     @map("arrived_at") @db.Timestamptz
+  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz
+  cancelReason     String?       @map("cancel_reason")
+  manifestVersion  Int           @default(0) @map("manifest_version")
+  route            Route         @relation(fields: [routeId], references: [id])
+  schedule         Schedule?     @relation(fields: [scheduleId], references: [id])
+  vehicle          Vehicle?      @relation(fields: [vehicleId], references: [id])
+  driver           Driver?       @relation(fields: [driverId], references: [id])
+  tickets          Ticket[]
+  manifest         TripManifest?
+  expenses         TripExpense[]
+
+  @@unique([scheduleId, serviceDate])
+  @@index([routeId, serviceDate, status])
+  @@index([departureAt])
+  @@map("trip")
+}
+
+// ───────────── Pricing ─────────────
+model Fare {
+  id             String       @id @db.Uuid
+  routeId        String       @map("route_id") @db.Uuid
+  vehicleClassId String       @map("vehicle_class_id") @db.Uuid
+  tier           FareTier     @default(STANDARD)
+  adultKobo      Int          @map("adult_kobo")
+  childKobo      Int          @map("child_kobo")
+  validFrom      DateTime     @map("valid_from") @db.Date
+  validTo        DateTime?    @map("valid_to") @db.Date
+  route          Route        @relation(fields: [routeId], references: [id])
+  vehicleClass   VehicleClass @relation(fields: [vehicleClassId], references: [id])
+
+  @@index([routeId, vehicleClassId, validFrom])
+  @@map("fare")
+}
+
+/// Single active row; versioned for history
+model BookingPolicy {
+  id                          String   @id @db.Uuid
+  version                     Int      @unique
+  holdMinutes                 Int      @default(10) @map("hold_minutes")
+  onlineCutoffMinutes         Int      @default(60) @map("online_cutoff_minutes")
+  rescheduleMinHours          Int      @default(12) @map("reschedule_min_hours")
+  rescheduleFeeKobo           Int      @default(0) @map("reschedule_fee_kobo")
+  refundTiers                 Json     @map("refund_tiers")
+  refundApprovalThresholdKobo Int      @default(5000000) @map("refund_approval_threshold_kobo")
+  childMaxAge                 Int      @default(11) @map("child_max_age")
+  reminderOffsetsMinutes      Int[]    @map("reminder_offsets_minutes")
+  effectiveFrom               DateTime @map("effective_from") @db.Timestamptz
+
+  @@map("booking_policy")
+}
+
+// ───────────── Customers ─────────────
+model Customer {
+  id        String    @id @db.Uuid
+  phoneHash String    @unique @map("phone_hash")
+  phoneEnc  Bytes     @map("phone_enc")
+  emailHash String?   @unique @map("email_hash")
+  emailEnc  Bytes?    @map("email_enc")
+  fullName  String?   @map("full_name")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  bookings  Booking[]
+
+  @@map("customer")
+}
+
+model OtpChallenge {
+  id         String    @id @db.Uuid
+  targetHash String    @map("target_hash")
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz
+
+  @@index([targetHash])
+  @@map("otp_challenge")
+}
+
+// ───────────── Booking ─────────────
+model Booking {
+  id                String        @id @db.Uuid
+  reference         String        @unique
+  channel           Channel
+  status            BookingStatus
+  tripId            String        @map("trip_id") @db.Uuid
+  customerId        String?       @map("customer_id") @db.Uuid
+  contactPhoneHash  String        @map("contact_phone_hash")
+  contactPhoneEnc   Bytes         @map("contact_phone_enc")
+  contactEmailEnc   Bytes?        @map("contact_email_enc")
+  heldSeats         String[]      @map("held_seats")
+  holdId            String?       @map("hold_id") @db.Uuid
+  holdExpiresAt     DateTime?     @map("hold_expires_at") @db.Timestamptz
+  fareTier          FareTier      @map("fare_tier")
+  subtotalKobo      Int           @map("subtotal_kobo")
+  feesKobo          Int           @default(0) @map("fees_kobo")
+  totalKobo         Int           @map("total_kobo")
+  policyVersion     Int           @map("policy_version")
+  terminalId        String?       @map("terminal_id") @db.Uuid
+  shiftId           String?       @map("shift_id") @db.Uuid
+  createdByStaffId  String?       @map("created_by_staff_id") @db.Uuid
+  rescheduledFromId String?       @map("rescheduled_from_id") @db.Uuid
+  confirmedAt       DateTime?     @map("confirmed_at") @db.Timestamptz
+  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  customer          Customer?     @relation(fields: [customerId], references: [id])
+  tickets           Ticket[]
+  payments          Payment[]
+
+  @@index([tripId, status])
+  @@index([contactPhoneHash])
+  @@index([status, holdExpiresAt])
+  @@map("booking")
+}
+
+model Ticket {
+  id            String       @id @db.Uuid
+  reference     String       @unique
+  bookingId     String       @map("booking_id") @db.Uuid
+  tripId        String       @map("trip_id") @db.Uuid
+  seatNo        String       @map("seat_no")
+  status        TicketStatus @default(ACTIVE)
+  isChild       Boolean      @default(false) @map("is_child")
+  priceKobo     Int          @map("price_kobo")
+  passengerName String       @map("passenger_name")
+  phoneEnc      Bytes        @map("phone_enc")
+  phoneHash     String       @map("phone_hash")
+  phoneLast4    String       @map("phone_last4")
+  nokNameEnc    Bytes        @map("nok_name_enc")
+  nokPhoneEnc   Bytes        @map("nok_phone_enc")
+  qrTokenId     String       @unique @map("qr_token_id")
+  checkedInAt   DateTime?    @map("checked_in_at") @db.Timestamptz
+  boardedAt     DateTime?    @map("boarded_at") @db.Timestamptz
+  movedToId     String?      @map("moved_to_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  booking       Booking      @relation(fields: [bookingId], references: [id])
+  trip          Trip         @relation(fields: [tripId], references: [id])
+  luggage       Luggage[]
+  gateEvents    GateEvent[]
+
+  @@index([tripId, status])
+  @@index([phoneHash])
+  @@map("ticket")
+}
+
+model Luggage {
+  id            String   @id @db.Uuid
+  ticketId      String   @map("ticket_id") @db.Uuid
+  tagNumber     String   @unique @map("tag_number")
+  pieces        Int      @default(1)
+  weightKg      Decimal? @map("weight_kg") @db.Decimal(6, 2)
+  excessFeeKobo Int      @default(0) @map("excess_fee_kobo")
+  paymentId     String?  @map("payment_id") @db.Uuid
+  recordedById  String   @map("recorded_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  ticket        Ticket   @relation(fields: [ticketId], references: [id])
+
+  @@map("luggage")
+}
+
+model GateEvent {
+  id            String     @id @db.Uuid
+  clientEventId String     @unique @map("client_event_id") @db.Uuid
+  ticketId      String     @map("ticket_id") @db.Uuid
+  tripId        String     @map("trip_id") @db.Uuid
+  action        GateAction
+  deviceId      String     @map("device_id") @db.Uuid
+  staffId       String     @map("staff_id") @db.Uuid
+  occurredAt    DateTime   @map("occurred_at") @db.Timestamptz
+  receivedAt    DateTime   @default(now()) @map("received_at") @db.Timestamptz
+  wasOffline    Boolean    @default(false) @map("was_offline")
+  conflict      String?
+  ticket        Ticket     @relation(fields: [ticketId], references: [id])
+
+  @@index([tripId])
+  @@map("gate_event")
+}
+
+// ───────────── Payments ─────────────
+model Payment {
+  id             String          @id @db.Uuid
+  bookingId      String?         @map("booking_id") @db.Uuid
+  provider       PaymentProvider
+  method         PaymentMethod
+  status         PaymentStatus   @default(PENDING)
+  amountKobo     Int             @map("amount_kobo")
+  feeKobo        Int             @default(0) @map("fee_kobo")
+  providerRef    String?         @map("provider_ref")
+  idempotencyKey String          @unique @map("idempotency_key")
+  shiftId        String?         @map("shift_id") @db.Uuid
+  terminalId     String?         @map("terminal_id") @db.Uuid
+  receivedById   String?         @map("received_by_id") @db.Uuid
+  purpose        String          @default("TICKET")
+  paidAt         DateTime?       @map("paid_at") @db.Timestamptz
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  booking        Booking?        @relation(fields: [bookingId], references: [id])
+  shift          Shift?          @relation(fields: [shiftId], references: [id])
+  refunds        Refund[]
+
+  @@unique([provider, providerRef])
+  @@index([status, createdAt])
+  @@map("payment")
+}
+
+model Refund {
+  id            String       @id @db.Uuid
+  paymentId     String       @map("payment_id") @db.Uuid
+  amountKobo    Int          @map("amount_kobo")
+  reason        String
+  status        RefundStatus @default(REQUESTED)
+  requestedById String?      @map("requested_by_id") @db.Uuid
+  approvedById  String?      @map("approved_by_id") @db.Uuid
+  providerRef   String?      @map("provider_ref")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  completedAt   DateTime?    @map("completed_at") @db.Timestamptz
+  payment       Payment      @relation(fields: [paymentId], references: [id])
+
+  @@map("refund")
+}
+
+model WebhookEvent {
+  id          String          @id @db.Uuid
+  provider    PaymentProvider
+  eventId     String          @map("event_id")
+  eventType   String          @map("event_type")
+  payload     Json
+  signatureOk Boolean         @map("signature_ok")
+  processedAt DateTime?       @map("processed_at") @db.Timestamptz
+  error       String?
+  receivedAt  DateTime        @default(now()) @map("received_at") @db.Timestamptz
+
+  @@unique([provider, eventId])
+  @@map("webhook_event")
+}
+
+// ───────────── Station ops ─────────────
+model Shift {
+  id                   String      @id @db.Uuid
+  terminalId           String      @map("terminal_id") @db.Uuid
+  staffId              String      @map("staff_id") @db.Uuid
+  deviceId             String      @map("device_id") @db.Uuid
+  status               ShiftStatus @default(OPEN)
+  openingFloatKobo     Int         @default(0) @map("opening_float_kobo")
+  declaredCashKobo     Int?        @map("declared_cash_kobo")
+  declaredPosKobo      Int?        @map("declared_pos_kobo")
+  declaredTransferKobo Int?        @map("declared_transfer_kobo")
+  systemCashKobo       Int?        @map("system_cash_kobo")
+  systemPosKobo        Int?        @map("system_pos_kobo")
+  systemTransferKobo   Int?        @map("system_transfer_kobo")
+  varianceKobo         Int?        @map("variance_kobo")
+  openedAt             DateTime    @default(now()) @map("opened_at") @db.Timestamptz
+  closedAt             DateTime?   @map("closed_at") @db.Timestamptz
+  approvedById         String?     @map("approved_by_id") @db.Uuid
+  approvedAt           DateTime?   @map("approved_at") @db.Timestamptz
+  note                 String?
+  staff                StaffUser   @relation(fields: [staffId], references: [id])
+  payments             Payment[]
+
+  @@index([terminalId, openedAt])
+  @@map("shift")
+}
+
+model TripManifest {
+  id         String   @id @db.Uuid
+  tripId     String   @unique @map("trip_id") @db.Uuid
+  version    Int
+  signedById String   @map("signed_by_id") @db.Uuid
+  signedAt   DateTime @map("signed_at") @db.Timestamptz
+  pdfKey     String   @map("pdf_key")
+  snapshot   Json
+  trip       Trip     @relation(fields: [tripId], references: [id])
+
+  @@map("trip_manifest")
+}
+
+model TripExpense {
+  id           String   @id @db.Uuid
+  tripId       String   @map("trip_id") @db.Uuid
+  category     String
+  amountKobo   Int      @default(0) @map("amount_kobo")
+  note         String?
+  receiptKey   String?  @map("receipt_key")
+  recordedById String   @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  trip         Trip     @relation(fields: [tripId], references: [id])
+
+  @@map("trip_expense")
+}
+
+// ───────────── Ledger (append-only) ─────────────
+model LedgerTransaction {
+  id          String        @id @db.Uuid
+  occurredAt  DateTime      @default(now()) @map("occurred_at") @db.Timestamptz
+  kind        String
+  refType     String        @map("ref_type")
+  refId       String        @map("ref_id") @db.Uuid
+  terminalId  String?       @map("terminal_id") @db.Uuid
+  shiftId     String?       @map("shift_id") @db.Uuid
+  createdById String?       @map("created_by_id") @db.Uuid
+  reversesId  String?       @map("reverses_id") @db.Uuid
+  memo        String?
+  entries     LedgerEntry[]
+
+  @@index([refType, refId])
+  @@index([terminalId, occurredAt])
+  @@map("ledger_transaction")
+}
+
+model LedgerEntry {
+  id            String            @id @db.Uuid
+  transactionId String            @map("transaction_id") @db.Uuid
+  account       LedgerAccount
+  side          EntrySide
+  amountKobo    BigInt            @map("amount_kobo")
+  provider      PaymentProvider?
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id])
+
+  @@index([account])
+  @@map("ledger_entry")
+}
+
+// ───────────── Platform ─────────────
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  type        String
+  aggregateId String    @map("aggregate_id") @db.Uuid
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt DateTime? @map("published_at") @db.Timestamptz
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("outbox_event")
+}
+
+model Notification {
+  id          String    @id @db.Uuid
+  channel     String
+  template    String
+  toHash      String    @map("to_hash")
+  refType     String    @map("ref_type")
+  refId       String    @map("ref_id") @db.Uuid
+  status      String
+  providerRef String?   @map("provider_ref")
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+
+  @@index([refType, refId])
+  @@map("notification")
+}
+
+model AuditLog {
+  id         String   @id @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz
+  actorType  String   @map("actor_type")
+  actorId    String?  @map("actor_id") @db.Uuid
+  deviceId   String?  @map("device_id") @db.Uuid
+  terminalId String?  @map("terminal_id") @db.Uuid
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
+  before     Json?
+  after      Json?
+  ip         String?
+  requestId  String?  @map("request_id")
+
+  @@index([entity, entityId])
+  @@index([actorId, at])
+  @@map("audit_log")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  @@map("setting")
+}
