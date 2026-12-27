@@ -30,6 +30,11 @@
       "types": "./dist/reference.d.ts",
       "import": "./dist/reference.js",
       "default": "./dist/reference.js"
+    },
+    "./uuid": {
+      "types": "./dist/uuid.d.ts",
+      "import": "./dist/uuid.js",
+      "default": "./dist/uuid.js"
     }
   },
   "scripts": {

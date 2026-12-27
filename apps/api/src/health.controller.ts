@@ -1,16 +1,27 @@
-import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, Inject } from '@nestjs/common';
+import type { HealthResponse } from '@es2/contracts';
 import type { PrismaClient } from '@es2/db';
 import type Redis from 'ioredis';
+import { DomainError } from './common/domain-error';
 
 export const PRISMA_TOKEN = Symbol('PRISMA_TOKEN');
 export const REDIS_TOKEN = Symbol('REDIS_TOKEN');
 
-interface HealthResponse {
-  status: 'ok' | 'degraded';
-  checks: {
-    postgres: 'up' | 'down';
-    redis: 'up' | 'down';
-  };
+const PROBE_TIMEOUT_MS = 2_000;
+
+/** Clients queue commands while reconnecting, so a lost dependency hangs rather than fails. */
+async function probe(check: () => Promise<unknown>): Promise<'up' | 'down'> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<'down'>((resolve) => {
+    timer = setTimeout(() => resolve('down'), PROBE_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([check().then(() => 'up' as const), timeout]);
+  } catch {
+    return 'down';
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 @Controller('health')
@@ -22,32 +33,17 @@ export class HealthController {
 
   @Get()
   async check(): Promise<HealthResponse> {
-    let postgres: 'up' | 'down' = 'down';
-    let redis: 'up' | 'down' = 'down';
-
-    try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      postgres = 'up';
-    } catch {
-      postgres = 'down';
+    const [postgres, redis] = await Promise.all([
+      probe(() => this.prisma.$queryRaw`SELECT 1`),
+      probe(() => this.redis.ping()),
+    ]);
+    const checks = { postgres, redis };
+    if (postgres === 'down' || redis === 'down') {
+      throw new DomainError('SERVICE_UNAVAILABLE', 'A dependency is down.', {
+        status: 'degraded',
+        checks,
+      });
     }
-
-    try {
-      const pong = await this.redis.ping();
-      redis = pong === 'PONG' ? 'up' : 'down';
-    } catch {
-      redis = 'down';
-    }
-
-    const body: HealthResponse = {
-      status: postgres === 'up' && redis === 'up' ? 'ok' : 'degraded',
-      checks: { postgres, redis },
-    };
-
-    if (body.status !== 'ok') {
-      throw new ServiceUnavailableException(body);
-    }
-
-    return body;
+    return { status: 'ok', checks };
   }
 }

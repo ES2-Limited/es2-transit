@@ -5,7 +5,7 @@
 | Layer | Tool | Where | What |
 |---|---|---|---|
 | Unit | Vitest | `*.spec.ts` beside code | Pricing, policy rules, money utils, state machines, QR signing, ledger posting recipes |
-| Integration | Vitest + Testcontainers (Postgres, Redis) | `apps/api/test/integration` | Services against a real DB: holds, confirm, refunds, shifts, ledger balance |
+| Integration | Vitest + Testcontainers (Postgres, Redis) | `packages/db/test/integration` (schema guarantees), `apps/api/test/integration` | Services against a real DB: holds, confirm, refunds, shifts, ledger balance |
 | Concurrency | Vitest + `Promise.all` / k6 | `apps/api/test/concurrency` | Seat races, duplicate webhooks, double-submit counter sale |
 | API e2e | Supertest | `apps/api/test/e2e` | HTTP contracts, RBAC matrix, error codes |
 | UI e2e | Playwright | `e2e/` at root | Critical journeys across apps |

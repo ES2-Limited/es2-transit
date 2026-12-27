@@ -1,11 +1,23 @@
-import { randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
 import { PrismaClient } from '@prisma/client';
 import { ROLE_KEYS, ROLE_PERMISSIONS } from '@es2/contracts/permissions';
+import { uuidv7 } from '@es2/utils/uuid';
+import { SAMPLE_LAYOUTS, buildGrid } from './seat-layouts.js';
 
-const prisma = new PrismaClient({
-  datasourceUrl: process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL,
-});
+// Connects as app_rw (DATABASE_URL): seeding needs no more access than the app has.
+const prisma = new PrismaClient();
+
+function superAdminCredentials(): { email: string; password: string } {
+  const email = process.env.SEED_SUPERADMIN_EMAIL;
+  const password = process.env.SEED_SUPERADMIN_PASSWORD;
+  if (!email || !password) {
+    throw new Error('Set SEED_SUPERADMIN_EMAIL and SEED_SUPERADMIN_PASSWORD before seeding.');
+  }
+  if (process.env.APP_ENV !== 'local' && password === 'change-me') {
+    throw new Error('SEED_SUPERADMIN_PASSWORD must be changed outside APP_ENV=local.');
+  }
+  return { email, password };
+}
 
 const STATES: Array<{ name: string; code: string }> = [
   { name: 'Abia', code: 'AB' },
@@ -48,13 +60,15 @@ const STATES: Array<{ name: string; code: string }> = [
 ];
 
 async function main() {
+  const admin = superAdminCredentials(); // fail before writing anything
+
   // 1. States (36 + FCT)
   const stateIds = new Map<string, string>();
   for (const s of STATES) {
     const state = await prisma.state.upsert({
       where: { code: s.code },
       update: { name: s.name },
-      create: { id: randomUUID(), name: s.name, code: s.code },
+      create: { id: uuidv7(), name: s.name, code: s.code },
     });
     stateIds.set(s.code, state.id);
   }
@@ -91,22 +105,16 @@ async function main() {
     await prisma.terminal.upsert({
       where: { code: t.code },
       update: { name: t.name, address: t.address },
-      create: { id: randomUUID(), ...t },
+      create: { id: uuidv7(), ...t },
     });
   }
 
   // 3. Vehicle classes & seat layouts
-  const classes = [
-    { key: 'MINIBUS_14', name: '14-Seat Minibus', capacity: 14, rows: 5, cols: 4 },
-    { key: 'EXEC_SHUTTLE', name: '18-Seat Executive Shuttle', capacity: 18, rows: 6, cols: 4 },
-    { key: 'LUXURY_COACH', name: '49-Seat Luxury Coach', capacity: 49, rows: 13, cols: 5 },
-  ];
-
-  for (const c of classes) {
+  for (const c of SAMPLE_LAYOUTS) {
     const vc = await prisma.vehicleClass.upsert({
       where: { key: c.key },
       update: { name: c.name },
-      create: { id: randomUUID(), key: c.key, name: c.name },
+      create: { id: uuidv7(), key: c.key, name: c.name },
     });
 
     const existingLayout = await prisma.seatLayout.findFirst({
@@ -115,15 +123,11 @@ async function main() {
     if (!existingLayout) {
       await prisma.seatLayout.create({
         data: {
-          id: randomUUID(),
+          id: uuidv7(),
           name: c.name,
           vehicleClassId: vc.id,
           capacity: c.capacity,
-          grid: {
-            rows: c.rows,
-            cols: c.cols,
-            cells: [],
-          },
+          grid: { ...buildGrid(c.plan) },
         },
       });
     }
@@ -136,7 +140,7 @@ async function main() {
       where: { key },
       update: {},
       create: {
-        id: randomUUID(),
+        id: uuidv7(),
         key,
         name: key.replace(/_/g, ' '),
         isSystem: true,
@@ -154,16 +158,14 @@ async function main() {
   }
 
   // 5. Super admin from env
-  const adminEmail = process.env.SEED_SUPERADMIN_EMAIL ?? 'admin@example.com';
-  const adminPassword = process.env.SEED_SUPERADMIN_PASSWORD ?? 'change-me';
-  const passwordHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
+  const passwordHash = await argon2.hash(admin.password, { type: argon2.argon2id });
 
   const superAdmin = await prisma.staffUser.upsert({
-    where: { email: adminEmail },
+    where: { email: admin.email },
     update: {},
     create: {
-      id: randomUUID(),
-      email: adminEmail,
+      id: uuidv7(),
+      email: admin.email,
       fullName: 'ES2 Super Admin',
       passwordHash,
       isActive: true,
@@ -184,7 +186,7 @@ async function main() {
     where: { version: 1 },
     update: {},
     create: {
-      id: randomUUID(),
+      id: uuidv7(),
       version: 1,
       holdMinutes: 10,
       onlineCutoffMinutes: 60,

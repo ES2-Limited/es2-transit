@@ -35,6 +35,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Integration tests (Testcontainers)
+        run: pnpm test:integration
+
       - name: Build
         run: pnpm build
 

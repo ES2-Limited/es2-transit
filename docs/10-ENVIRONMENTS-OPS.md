@@ -12,9 +12,13 @@
 
 ```dotenv
 # ── Shared
-NODE_ENV=development
 APP_ENV=local                         # local | staging | production
 TZ=UTC
+# NODE_ENV is set by the tools (next dev/build, vitest). Setting it here breaks `next build`.
+
+# ── Local Docker ports (change if taken; update the matching URLs below too)
+POSTGRES_PORT=5432
+REDIS_PORT=6379
 
 # ── API
 API_PORT=4000
