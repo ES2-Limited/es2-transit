@@ -13,6 +13,7 @@ PostgreSQL 16, accessed **only** by `apps/api` through Prisma (`packages/db`).
 | Soft delete | Only on master data (`deleted_at`). Never on bookings, tickets, payments, ledger, audit |
 | Audit columns | `created_at`, `updated_at`, `created_by_id` (staff) where relevant |
 | PII | `*_enc` (bytea, AES-256-GCM) + `*_hash` (HMAC-SHA256 for lookup) for phone/email/NOK |
+| Foreign keys | Every reference has one; new ones use `onDelete: Restrict`, because Prisma's default for optional relations silently nulls the reference. Exceptions (`audit_log`, mixed-type `ref_id`, provider/client IDs) are listed with reasons in `packages/db/test/integration/guarantees.spec.ts` |
 | Enums | Postgres enums via Prisma |
 | Migrations | `prisma migrate` only. Raw SQL for partial indexes/triggers lives in migration files, never applied by hand |
 
@@ -196,6 +197,18 @@ model StaffUser {
   terminal      Terminal? @relation(fields: [terminalId], references: [id])
   roles         StaffRole[]
   shifts        Shift[]
+  devices Device[]
+  refreshTokens RefreshToken[]
+  bookings Booking[]
+  luggage Luggage[]
+  gateEvents GateEvent[]
+  payments Payment[]
+  requestedRefunds Refund[] @relation("RefundRequestedBy")
+  approvedRefunds Refund[] @relation("RefundApprovedBy")
+  approvedShifts Shift[] @relation("ShiftApprovedBy")
+  tripManifests TripManifest[]
+  tripExpenses TripExpense[]
+  ledgerTransactions LedgerTransaction[]
   @@map("staff_user")
 }
 
@@ -235,6 +248,10 @@ model Device {
   lastSeenAt   DateTime? @db.Timestamptz @map("last_seen_at")
   revokedAt    DateTime? @db.Timestamptz @map("revoked_at")
   terminal     Terminal  @relation(fields: [terminalId], references: [id])
+  registeredByStaff StaffUser @relation(fields: [registeredBy], references: [id], onDelete: Restrict)
+  refreshTokens RefreshToken[]
+  gateEvents GateEvent[]
+  shifts Shift[]
   @@map("device")
 }
 
@@ -247,6 +264,8 @@ model RefreshToken {
   expiresAt  DateTime  @db.Timestamptz @map("expires_at")
   revokedAt  DateTime? @db.Timestamptz @map("revoked_at")
   createdAt  DateTime  @default(now()) @db.Timestamptz @map("created_at")
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: Restrict)
   @@index([staffId])
   @@map("refresh_token")
 }
@@ -274,6 +293,13 @@ model Terminal {
   staff     StaffUser[]
   originRoutes      Route[] @relation("RouteOrigin")
   destinationRoutes Route[] @relation("RouteDestination")
+  vehicles Vehicle[]
+  drivers Driver[]
+  routeStops RouteStop[]
+  bookings Booking[]
+  payments Payment[]
+  shifts Shift[]
+  ledgerTransactions LedgerTransaction[]
   @@map("terminal")
 }
 
@@ -284,6 +310,9 @@ model VehicleClass {
   name      String
   vehicles  Vehicle[]
   fares     Fare[]
+  seatLayouts SeatLayout[]
+  schedules Schedule[]
+  trips Trip[]
   @@map("vehicle_class")
 }
 
@@ -297,6 +326,8 @@ model SeatLayout {
   version     Int       @default(1)
   isActive    Boolean   @default(true) @map("is_active")
   vehicles    Vehicle[]
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  trips Trip[]
   @@map("seat_layout")
 }
 
@@ -313,6 +344,7 @@ model Vehicle {
   vehicleClass   VehicleClass  @relation(fields: [vehicleClassId], references: [id])
   seatLayout     SeatLayout    @relation(fields: [seatLayoutId], references: [id])
   trips          Trip[]
+  homeTerminal Terminal? @relation(fields: [homeTerminalId], references: [id], onDelete: Restrict)
   @@map("vehicle")
 }
 
@@ -326,6 +358,7 @@ model Driver {
   homeTerminalId String?      @db.Uuid @map("home_terminal_id")
   deletedAt      DateTime?    @db.Timestamptz @map("deleted_at")
   trips          Trip[]
+  homeTerminal Terminal? @relation(fields: [homeTerminalId], references: [id], onDelete: Restrict)
   @@map("driver")
 }
 
@@ -353,6 +386,7 @@ model RouteStop {
   sequence      Int
   offsetMinutes Int @map("offset_minutes") // minutes after origin departure
   route         Route  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  terminal Terminal @relation(fields: [terminalId], references: [id], onDelete: Restrict)
   @@unique([routeId, sequence])
   @@map("route_stop")
 }
@@ -368,6 +402,7 @@ model Schedule {
   isActive       Boolean  @default(true) @map("is_active")
   route          Route    @relation(fields: [routeId], references: [id])
   trips          Trip[]
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
   @@map("schedule")
 }
 
@@ -398,6 +433,10 @@ model Trip {
   tickets          Ticket[]
   manifest         TripManifest?
   expenses         TripExpense[]
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  seatLayout SeatLayout @relation(fields: [seatLayoutId], references: [id], onDelete: Restrict)
+  bookings Booking[]
+  gateEvents GateEvent[]
   @@unique([scheduleId, serviceDate])
   @@index([routeId, serviceDate, status])
   @@index([departureAt])
@@ -433,6 +472,7 @@ model BookingPolicy {
   childMaxAge              Int      @default(11) @map("child_max_age")
   reminderOffsetsMinutes   Int[] @map("reminder_offsets_minutes") // [720, 120]
   effectiveFrom            DateTime @db.Timestamptz @map("effective_from")
+  bookings Booking[]
   @@map("booking_policy")
 }
 
@@ -490,6 +530,13 @@ model Booking {
   customer          Customer?     @relation(fields: [customerId], references: [id])
   tickets           Ticket[]
   payments          Payment[]
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  policy BookingPolicy @relation(fields: [policyVersion], references: [version], onDelete: Restrict)
+  terminal Terminal? @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  shift Shift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  createdByStaff StaffUser? @relation(fields: [createdByStaffId], references: [id], onDelete: Restrict)
+  rescheduledFrom Booking? @relation("BookingRescheduledFrom", fields: [rescheduledFromId], references: [id], onDelete: Restrict)
+  rescheduledTo Booking[] @relation("BookingRescheduledFrom")
   @@index([tripId, status])
   @@index([contactPhoneHash])
   @@index([status, holdExpiresAt])
@@ -521,6 +568,8 @@ model Ticket {
   trip           Trip         @relation(fields: [tripId], references: [id])
   luggage        Luggage[]
   gateEvents     GateEvent[]
+  movedTo Ticket? @relation("TicketMovedTo", fields: [movedToId], references: [id], onDelete: Restrict)
+  movedFrom Ticket[] @relation("TicketMovedTo")
   @@index([tripId, status])
   @@index([phoneHash])
   @@map("ticket")
@@ -541,6 +590,8 @@ model Luggage {
   recordedById String   @db.Uuid @map("recorded_by_id")
   createdAt    DateTime @default(now()) @db.Timestamptz @map("created_at")
   ticket       Ticket   @relation(fields: [ticketId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  recordedBy StaffUser @relation(fields: [recordedById], references: [id], onDelete: Restrict)
   @@map("luggage")
 }
 
@@ -557,6 +608,9 @@ model GateEvent {
   wasOffline    Boolean    @default(false) @map("was_offline")
   conflict      String?                                    // e.g. "TICKET_CANCELLED"
   ticket        Ticket     @relation(fields: [ticketId], references: [id])
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Restrict)
   @@index([tripId])
   @@map("gate_event")
 }
@@ -581,6 +635,9 @@ model Payment {
   booking       Booking?        @relation(fields: [bookingId], references: [id])
   shift         Shift?          @relation(fields: [shiftId], references: [id])
   refunds       Refund[]
+  luggage Luggage[]
+  terminal Terminal? @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  receivedBy StaffUser? @relation(fields: [receivedById], references: [id], onDelete: Restrict)
   @@unique([provider, providerRef])
   @@index([status, createdAt])
   @@map("payment")
@@ -598,6 +655,8 @@ model Refund {
   createdAt     DateTime     @default(now()) @db.Timestamptz @map("created_at")
   completedAt   DateTime?    @db.Timestamptz @map("completed_at")
   payment       Payment      @relation(fields: [paymentId], references: [id])
+  requestedBy StaffUser? @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy StaffUser? @relation("RefundApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
   @@map("refund")
 }
 
@@ -637,6 +696,11 @@ model Shift {
   note               String?
   staff              StaffUser   @relation(fields: [staffId], references: [id])
   payments           Payment[]
+  bookings Booking[]
+  terminal Terminal @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  approvedBy StaffUser? @relation("ShiftApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  ledgerTransactions LedgerTransaction[]
   @@index([terminalId, openedAt])
   @@map("shift")
   // PARTIAL UNIQUE: one OPEN shift per staff
@@ -652,6 +716,7 @@ model TripManifest {
   pdfKey       String @map("pdf_key") // object storage key
   snapshot     Json                                        // frozen passenger list at sign-off
   trip         Trip     @relation(fields: [tripId], references: [id])
+  signedBy StaffUser @relation(fields: [signedById], references: [id], onDelete: Restrict)
   @@map("trip_manifest")
 }
 
@@ -665,6 +730,7 @@ model TripExpense {
   recordedById String   @db.Uuid @map("recorded_by_id")
   createdAt    DateTime @default(now()) @db.Timestamptz @map("created_at")
   trip         Trip     @relation(fields: [tripId], references: [id])
+  recordedBy StaffUser @relation(fields: [recordedById], references: [id], onDelete: Restrict)
   @@map("trip_expense")
 }
 
@@ -681,6 +747,11 @@ model LedgerTransaction {
   reversesId  String?       @db.Uuid @map("reverses_id")
   memo        String?
   entries     LedgerEntry[]
+  terminal Terminal? @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  shift Shift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  createdBy StaffUser? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  reverses LedgerTransaction? @relation("LedgerTransactionReverses", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy LedgerTransaction[] @relation("LedgerTransactionReverses")
   @@index([refType, refId])
   @@index([terminalId, occurredAt])
   @@map("ledger_transaction")

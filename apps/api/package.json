@@ -3,8 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
-    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/worker.ts",
+    "dev": "node --watch --env-file-if-exists=../../.env --require @swc-node/register src/main.ts",
+    "dev:worker": "node --watch --env-file-if-exists=../../.env --require @swc-node/register src/worker.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",
@@ -31,10 +31,12 @@
   },
   "devDependencies": {
     "@es2/config": "workspace:*",
+    "@swc-node/register": "^1.12.1",
+    "@swc/core": "^1.16.32",
     "@types/node": "^22.10.10",
     "eslint": "^9.19.0",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.3",
+    "unplugin-swc": "^2.0.0",
     "vitest": "^3.0.5"
   }
 }
