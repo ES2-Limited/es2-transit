@@ -34,7 +34,9 @@ Base URL: `https://api.<domain>/v1`. JSON only. OpenAPI generated from NestJS + 
 | 422 | `POLICY_VIOLATION` | Reschedule/cancel outside policy |
 | 422 | `DRIVER_LICENCE_EXPIRED` / `VEHICLE_UNAVAILABLE` | Dispatch rules |
 | 429 | `RATE_LIMITED` | |
+| 500 | `INTERNAL_ERROR` | Unexpected failure; logged with `requestId` |
 | 502 | `PROVIDER_ERROR` | Gateway/SMS failure surfaced to caller |
+| 503 | `SERVICE_UNAVAILABLE` | `GET /health`: Postgres or Redis down; `details.checks` says which |
 
 ## 2. Public (passenger)
 

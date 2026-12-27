@@ -8,7 +8,10 @@ async function bootstrapWorker(): Promise<void> {
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
   await redis.ping();
-  logger.info({ appEnv: env.APP_ENV }, 'Worker connected to Redis and ready (no queues registered yet).');
+  logger.info(
+    { appEnv: env.APP_ENV },
+    'Worker connected to Redis and ready (no queues registered yet).',
+  );
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'Shutting down worker gracefully.');

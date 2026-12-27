@@ -7,7 +7,7 @@
     "pnpm": ">=9.0.0 <10.0.0"
   },
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "turbo run dev dev:worker",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
@@ -16,8 +16,9 @@
     "e2e": "echo \"No E2E tests exist yet (scaffold only).\" && exit 0",
     "db:migrate": "pnpm --filter @es2/db db:migrate",
     "db:migrate:dev": "pnpm --filter @es2/db db:migrate:dev",
-    "db:seed": "pnpm --filter @es2/db db:seed",
-    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\""
+    "db:seed": "turbo run db:seed --filter=@es2/db",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "test:integration": "turbo run test:integration"
   },
   "devDependencies": {
     "@es2/config": "workspace:*",

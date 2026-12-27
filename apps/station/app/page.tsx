@@ -1,18 +1,12 @@
 import { Button } from '@es2/ui';
+import { ApiErrorBodySchema, HealthResponseSchema, type HealthResponse } from '@es2/contracts';
 
-interface HealthResult {
-  status: string;
-  checks?: {
-    postgres?: string;
-    redis?: string;
-  };
-}
-
-async function fetchApiHealth(): Promise<HealthResult> {
+async function fetchApiHealth(): Promise<HealthResponse | { status: 'unreachable'; checks?: never }> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/v1';
   try {
     const res = await fetch(`${apiUrl}/health`, { cache: 'no-store' });
-    return (await res.json()) as HealthResult;
+    const body: unknown = await res.json();
+    return HealthResponseSchema.parse(res.ok ? body : ApiErrorBodySchema.parse(body).error.details);
   } catch {
     return { status: 'unreachable' };
   }
@@ -32,8 +26,7 @@ export default async function HomePage() {
         <p className="mt-1 font-mono text-sm">status: {health.status}</p>
         {health.checks ? (
           <p className="mt-1 font-mono text-xs text-[var(--neutral-700)]">
-            postgres: {health.checks.postgres ?? 'unknown'} · redis:{' '}
-            {health.checks.redis ?? 'unknown'}
+            postgres: {health.checks.postgres} · redis: {health.checks.redis}
           </p>
         ) : null}
       </div>

@@ -2,7 +2,6 @@ import { Module, type OnApplicationShutdown } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { PrismaClient } from '@es2/db';
 import Redis from 'ioredis';
-import { randomUUID } from 'node:crypto';
 import { loadEnv } from './env';
 import { HealthController, PRISMA_TOKEN, REDIS_TOKEN } from './health.controller';
 
@@ -15,10 +14,6 @@ const redis = new Redis(env.REDIS_URL, { lazyConnect: false, maxRetriesPerReques
     LoggerModule.forRoot({
       pinoHttp: {
         level: env.LOG_LEVEL,
-        genReqId: (req) => {
-          const header = req.headers['x-request-id'];
-          return typeof header === 'string' && header.length > 0 ? header : `req_${randomUUID()}`;
-        },
         redact: {
           paths: [
             'req.headers.authorization',

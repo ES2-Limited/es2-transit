@@ -28,5 +28,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO app_rw;
 
--- Pre-enable citext so Prisma migrations run cleanly as app_owner.
-CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
+-- Do not create extensions here. The first migration creates citext as app_owner (it is a
+-- trusted extension); creating it here makes `prisma migrate dev` report drift and ask for a reset.

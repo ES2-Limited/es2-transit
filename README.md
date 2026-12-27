@@ -68,10 +68,12 @@ es2-transit/
 ```bash
 corepack enable
 pnpm install
-cp .env.example .env            # fill local values
+cp .env.example .env            # defaults work; if a port is taken, change it here and in the matching URL
 docker compose up -d            # postgres + redis + minio + mailpit
 pnpm db:migrate && pnpm db:seed
-pnpm dev                        # runs api, web, station, admin via turbo
+pnpm dev                        # runs api, worker, web, station, admin via turbo
 ```
+
+Other projects often use 5432 and 6379. To move ES2, set `POSTGRES_PORT` / `REDIS_PORT` in `.env` and use the same ports in `DATABASE_URL`, `DATABASE_MIGRATION_URL` and `REDIS_URL`.
 
 Local ports: api `4000`, web `3000`, station `3001`, admin `3002`.

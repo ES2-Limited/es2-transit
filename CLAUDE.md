@@ -42,9 +42,10 @@ You are working in the **ES2 Transit** monorepo: an intercity bus booking and st
 ```bash
 pnpm dev                         # all apps
 pnpm dev --filter api            # one app
-pnpm db:migrate:dev --name x     # create migration
+pnpm db:migrate:dev --name x     # create migration (add --create-only if it needs raw SQL)
 pnpm db:seed
-pnpm test --filter api           # unit + integration
+pnpm test --filter api           # unit tests
+pnpm test:integration            # database guarantees (needs Docker)
 pnpm test:concurrency            # seat/payment race tests
 pnpm e2e                         # Playwright
 pnpm lint && pnpm typecheck
